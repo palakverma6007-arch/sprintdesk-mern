@@ -1,6 +1,6 @@
 import express from 'express';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import {rateLimit} from 'express-rate-limit';
 import {z} from 'zod';
 import mongoose from 'mongoose';
 import path from 'node:path';
@@ -13,7 +13,7 @@ const credentials=z.object({email:z.string().trim().email().max(200).transform(v
 const signup=credentials.extend({name:z.string().trim().min(2).max(80)});
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v;});
 const ticket=z.object({title:z.string().trim().min(1).max(140),description:z.string().max(3000).default(''),project:z.string().trim().min(1).max(60),status:z.enum(statuses).default('Backlog'),priority:z.enum(priorities).default('Medium'),dueDate:date.nullable().default(null)}).strict();
-const patch=ticket.partial().extend({revision:z.number().int().nonnegative()}).strict();
+const patch=z.object({title:z.string().trim().min(1).max(140).optional(),description:z.string().max(3000).optional(),project:z.string().trim().min(1).max(60).optional(),status:z.enum(statuses).optional(),priority:z.enum(priorities).optional(),dueDate:date.nullable().optional(),revision:z.number().int().nonnegative()}).strict();
 const params=z.object({status:z.enum(statuses).optional(),priority:z.enum(priorities).optional(),project:z.string().max(60).optional(),q:z.string().max(120).optional(),page:z.coerce.number().int().min(1).max(1000).default(1),limit:z.coerce.number().int().min(1).max(100).default(30)}).strict();
 const safeUser=u=>({id:u.id,email:u.email,name:u.name});
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
@@ -74,7 +74,7 @@ export function makeApp({serveClient=false}={}){
   if(!existing)return res.status(404).json({error:'Ticket not found'});
   const update={$set:changes,$inc:{revision:1}};
   if(changes.status&&changes.status!==existing.status)update.$push={history:{$each:[{from:existing.status,to:changes.status,at:new Date()}],$slice:-100}};
-  const result=await Ticket.findOneAndUpdate({...filter,revision},update,{new:true,runValidators:true});
+  const result=await Ticket.findOneAndUpdate({...filter,revision},update,{returnDocument:'after',runValidators:true});
   if(!result)return res.status(409).json({error:'Ticket changed. Refresh and retry.'});res.json(result);
  }));
  api.delete('/tickets/:id',wrap(async(req,res)=>{
